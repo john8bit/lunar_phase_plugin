@@ -1,14 +1,14 @@
 === Celestial Lunar Phase Widget ===
 Contributors: johnfoo
-Tags: moon phase, astronomy, moonrise, moonset, lunar phase
-Requires at least: 6.0
-Tested up to: 7.1
+Tags: moon, lunar phase, astronomy, moonrise, widget
+Requires at least: 5.8
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.2.3
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Display the Moon phase, illumination, moonrise, moonset, and astronomical twilight using local calculations.
+Display lunar phase, moonrise, moonset, illumination, and astronomical twilight with local calculations and bundled imagery.
 
 == Description ==
 
@@ -26,7 +26,7 @@ The plugin shows:
 * Optional location label
 * Optional calculation/source note
 
-Version 2.2 removes the WeatherAPI dependency and calculates lunar and twilight information locally using the observing location configured in WordPress admin. It also improves setup with a location lookup tool, browser geolocation helper, and timezone dropdown.
+Version 2.3 uses local astronomy calculations and adds automatic Moon image orientation by hemisphere. The plugin can rotate the bundled lunar imagery for Northern Hemisphere observers, with manual Northern, Southern, and Original orientation overrides in Settings.
 
 = Key features =
 
@@ -44,6 +44,8 @@ Version 2.2 removes the WeatherAPI dependency and calculates lunar and twilight 
 * 12-hour or 24-hour time display
 * Per-location and per-date caching for better performance
 * Admin notice after update if location settings need to be completed
+* Automatic Moon image orientation based on configured latitude
+* Manual Northern Hemisphere, Southern Hemisphere, and Original image orientation options
 
 = Support =
 
@@ -93,6 +95,10 @@ Moonrise and moonset times can differ between services because of location preci
 
 Yes. Eight Moon phase images are bundled locally inside the plugin package.
 
+= Why does the Moon image orientation change? =
+
+Version 2.3 can orient the bundled Moon image for the observer's hemisphere. Automatic mode uses the configured latitude. The bundled images use a Southern Hemisphere orientation, so Northern Hemisphere display is rotated 180 degrees. This is a practical hemisphere representation; the Moon's exact apparent angle also varies with date, time, latitude, and position in the sky.
+
 = Does the plugin include a Gutenberg block? =
 
 Yes. The plugin includes a dynamic Gutenberg block with editor controls for location label, date, title, and display options.
@@ -104,6 +110,9 @@ Yes. The plugin includes a dynamic Gutenberg block with editor controls for loca
 
 == Upgrade Notice ==
 
+= 2.3.0 =
+Adds automatic Moon image orientation by hemisphere plus manual orientation overrides. Existing location settings continue to work.
+
 = 2.2.0 =
 WeatherAPI has been removed. After updating, visit Settings > Celestial Lunar Phase Widget and use Location Lookup or Use My Current Location, then verify timezone and save settings.
 
@@ -111,6 +120,13 @@ WeatherAPI has been removed. After updating, visit Settings > Celestial Lunar Ph
 WeatherAPI has been removed. After updating, visit Settings > Celestial Lunar Phase Widget and save latitude, longitude, and timezone for your observing location.
 
 == Changelog ==
+
+= 2.3.0 =
+* Added automatic moon image orientation based on hemisphere.
+* Added manual orientation options (Automatic, Northern Hemisphere, Southern Hemisphere, Original).
+* Improved WordPress.org metadata (5 tags, shorter description).
+* Tested up to WordPress 7.0.
+* Various usability improvements.
 
 = 2.2.3 =
 * Updated WordPress compatibility and plugin header metadata.

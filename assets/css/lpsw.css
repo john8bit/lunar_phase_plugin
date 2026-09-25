@@ -95,3 +95,16 @@
 	color: #5b4500;
 	border: 1px solid #f0d98a;
 }
+
+/* Moon image orientation.
+ * Bundled imagery uses a Southern Hemisphere orientation. Northern Hemisphere
+ * display rotates the image 180 degrees. Exact apparent lunar rotation varies
+ * continuously with observer location, date, time, and sky position.
+ */
+.lpsw-moon-image {
+	transform-origin: center center;
+}
+
+.lpsw-moon-image.lpsw-orientation-northern {
+	transform: rotate(180deg);
+}

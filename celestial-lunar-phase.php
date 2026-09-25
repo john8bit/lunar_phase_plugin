@@ -3,10 +3,7 @@
  * Plugin Name: Celestial Lunar Phase Widget
  * Plugin URI: https://celestialwebdevelopment.com/lunar-phase-plugin/
  * Description: Display the current lunar phase with bundled moon imagery, moonrise, moonset, astronomical dawn/dusk, and illumination using local astronomy calculations.
- * Version: 2.2.3
- * Requires at least: 6.0
- * Tested up to: 7.1
- * Requires PHP: 7.4
+ * Version: 2.3.0
  * Author: Celestial Web Development
  * Author URI: https://celestialwebdevelopment.com/
  * License: GPLv2 or later
@@ -22,8 +19,8 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 	class Celestial_Lunar_Phase_Widget {
 		const OPTION_KEY       = 'lpsw_settings';
-		const TRANSIENT_PREFIX = 'lpsw_v223_';
-		const VERSION          = '2.2.3';
+		const TRANSIENT_PREFIX = 'lpsw_v230_';
+		const VERSION          = '2.3.0';
 
 		public function __construct() {
 			add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
@@ -266,6 +263,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				'show_location'    => __( 'Show Location Label', 'celestial-lunar-phase' ),
 				'show_credit'      => __( 'Show Data Credit / Source Note', 'celestial-lunar-phase' ),
 				'show_sun_times'   => __( 'Show Dawn / Dusk', 'celestial-lunar-phase' ),
+				'moon_orientation' => __( 'Moon Image Orientation', 'celestial-lunar-phase' ),
 			);
 
 			foreach ( $fields as $key => $label ) {
@@ -288,6 +286,8 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			$sanitized['show_location']    = ! empty( $input['show_location'] ) ? '1' : '0';
 			$sanitized['show_credit']      = ! empty( $input['show_credit'] ) ? '1' : '0';
 			$sanitized['show_sun_times']   = ! empty( $input['show_sun_times'] ) ? '1' : '0';
+			$allowed_orientations = array( 'automatic', 'northern', 'southern', 'original' );
+			$sanitized['moon_orientation'] = isset( $input['moon_orientation'] ) && in_array( $input['moon_orientation'], $allowed_orientations, true ) ? $input['moon_orientation'] : 'automatic';
 			return $sanitized;
 		}
 
@@ -315,6 +315,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				'show_location'    => '1',
 				'show_credit'      => '1',
 				'show_sun_times'   => '1',
+				'moon_orientation' => 'automatic',
 			);
 			$saved = get_option( self::OPTION_KEY, array() );
 			return wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
@@ -361,6 +362,18 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 						<option value="12" <?php selected( $value, '12' ); ?>><?php esc_html_e( '12-hour', 'celestial-lunar-phase' ); ?></option>
 						<option value="24" <?php selected( $value, '24' ); ?>><?php esc_html_e( '24-hour', 'celestial-lunar-phase' ); ?></option>
 					</select>
+					<?php
+					break;
+
+				case 'moon_orientation':
+					?>
+					<select name="<?php echo esc_attr( self::OPTION_KEY ); ?>[<?php echo esc_attr( $key ); ?>]">
+						<option value="automatic" <?php selected( $value, 'automatic' ); ?>><?php esc_html_e( 'Automatic (based on latitude)', 'celestial-lunar-phase' ); ?></option>
+						<option value="northern" <?php selected( $value, 'northern' ); ?>><?php esc_html_e( 'Northern Hemisphere', 'celestial-lunar-phase' ); ?></option>
+						<option value="southern" <?php selected( $value, 'southern' ); ?>><?php esc_html_e( 'Southern Hemisphere', 'celestial-lunar-phase' ); ?></option>
+						<option value="original" <?php selected( $value, 'original' ); ?>><?php esc_html_e( 'Original Image Orientation', 'celestial-lunar-phase' ); ?></option>
+					</select>
+					<p class="description"><?php esc_html_e( 'Automatic uses the configured latitude. The bundled images use a Southern Hemisphere orientation, so Northern Hemisphere display is rotated 180 degrees. This is a practical hemisphere view; the Moon\'s exact apparent angle also changes with date, time, latitude, and position in the sky.', 'celestial-lunar-phase' ); ?></p>
 					<?php
 					break;
 
@@ -470,6 +483,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				echo '<tr><th scope="row">Dusk</th><td>' . esc_html( $this->format_output_time( $sun['sunset'] ?? '', $settings['time_format'] ?? '12' ) ) . '</td></tr>';
 				echo '</tbody></table>';
 			} catch ( Throwable $e ) {
+				error_log( 'Celestial Lunar Phase Widget diagnostics error: ' . $e->getMessage() );
 				echo '<div class="notice notice-error inline"><p><strong>' . esc_html__( 'Local calculation diagnostic error:', 'celestial-lunar-phase' ) . '</strong> ' . esc_html( $e->getMessage() ) . '</p></div>';
 			}
 		}
@@ -490,7 +504,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			try {
 				return $this->render_widget( $atts );
 			} catch ( Throwable $e ) {
-				return $this->handle_render_exception( $e );
+				return $this->handle_render_exception( $e, 'shortcode' );
 			}
 		}
 
@@ -507,7 +521,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 					)
 				);
 			} catch ( Throwable $e ) {
-				return $this->handle_render_exception( $e );
+				return $this->handle_render_exception( $e, 'block' );
 			}
 		}
 
@@ -536,13 +550,14 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			$illumination   = $data['illumination'];
 			$location_label = ! empty( $data['location_label'] ) ? $data['location_label'] : $location;
 			$image_url      = $this->get_phase_image_url( $phase_name );
+			$orientation_class = $this->get_moon_orientation_class( $settings );
 			wp_enqueue_style( 'lpsw-frontend' );
 
 			ob_start();
 			?>
 			<div class="lpsw-card">
 				<?php if ( ! empty( $title ) ) : ?><div class="lpsw-title"><?php echo esc_html( $title ); ?></div><?php endif; ?>
-				<div class="lpsw-media"><img src="<?php echo esc_url( $image_url ); ?>" alt="<?php echo esc_attr( $phase_name ); ?>" loading="lazy" /></div>
+				<div class="lpsw-media"><img class="lpsw-moon-image <?php echo esc_attr( $orientation_class ); ?>" src="<?php echo esc_url( $image_url ); ?>" alt="<?php echo esc_attr( $phase_name ); ?>" loading="lazy" /></div>
 				<div class="lpsw-content">
 					<div class="lpsw-phase"><?php echo esc_html( $phase_name ); ?></div>
 					<?php if ( $show_location && ! empty( $location_label ) ) : ?><div class="lpsw-location"><?php echo esc_html( $location_label ); ?></div><?php endif; ?>
@@ -564,6 +579,24 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			return ob_get_clean();
 		}
 
+
+		private function get_moon_orientation_class( $settings ) {
+			$mode = isset( $settings['moon_orientation'] ) ? (string) $settings['moon_orientation'] : 'automatic';
+
+			if ( 'original' === $mode || 'southern' === $mode ) {
+				return 'lpsw-orientation-original';
+			}
+
+			if ( 'northern' === $mode ) {
+				return 'lpsw-orientation-northern';
+			}
+
+			// The bundled photographs use a Southern Hemisphere orientation.
+			// In Automatic mode, rotate them for observers north of the equator.
+			$latitude = isset( $settings['latitude'] ) && is_numeric( $settings['latitude'] ) ? (float) $settings['latitude'] : 0.0;
+			return $latitude >= 0 ? 'lpsw-orientation-northern' : 'lpsw-orientation-original';
+		}
+
 		private function render_meta_row( $label, $value ) {
 			echo '<div class="lpsw-meta-row"><span class="lpsw-label">' . esc_html( $label ) . '</span><span class="lpsw-value">' . esc_html( $value ) . '</span></div>';
 		}
@@ -572,7 +605,9 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			return '<div class="lpsw-notice">' . esc_html( $message ) . '</div>';
 		}
 
-		private function handle_render_exception( Throwable $e ) {
+		private function handle_render_exception( Throwable $e, $context ) {
+			$message = 'Celestial Lunar Phase Widget ' . $context . ' error: ' . $e->getMessage();
+			error_log( $message );
 			if ( current_user_can( 'manage_options' ) ) {
 				return $this->render_notice( __( 'Celestial Lunar Phase Widget local calculation error: ', 'celestial-lunar-phase' ) . $e->getMessage() );
 			}
@@ -643,16 +678,12 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 					'sunrise'        => $sun['sunrise'],
 					'sunset'         => $sun['sunset'],
 					'location_label' => $location_label,
-					'credit'         => sprintf(
-						/* translators: 1: observation date, 2: timezone identifier. */
-						__( 'Calculated locally by Celestial Web Development for %1$s. Times use %2$s. Dawn/Dusk are astronomical twilight. Results may vary from other services due to calculation and horizon assumptions.', 'celestial-lunar-phase' ),
-						esc_html( $date ),
-						esc_html( $tz )
-					),
+					'credit'         => sprintf( __( 'Calculated locally by Celestial Web Development for %1$s. Times use %2$s. Dawn/Dusk are astronomical twilight. Results may vary from other services due to calculation and horizon assumptions.', 'celestial-lunar-phase' ), esc_html( $date ), esc_html( $tz ) ),
 				);
 				set_transient( $key, $data, 12 * HOUR_IN_SECONDS );
 				return $data;
 			} catch ( Throwable $e ) {
+				error_log( 'Celestial Lunar Phase Widget local data error: ' . $e->getMessage() );
 				if ( current_user_can( 'manage_options' ) ) {
 					return new WP_Error( 'lpsw_local_calculation_error', __( 'Local calculation error: ', 'celestial-lunar-phase' ) . $e->getMessage() );
 				}
