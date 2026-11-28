@@ -3,7 +3,7 @@
  * Plugin Name: Celestial Lunar Phase Widget
  * Plugin URI: https://celestialwebdevelopment.com/lunar-phase-plugin/
  * Description: Display the current lunar phase with bundled moon imagery, moonrise, moonset, astronomical dawn/dusk, and illumination using local astronomy calculations.
- * Version: 2.3.0
+ * Version: 2.3.1
  * Author: Celestial Web Development
  * Author URI: https://celestialwebdevelopment.com/
  * License: GPLv2 or later
@@ -15,12 +15,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/includes/class-local-ephemeris.php';
+
 if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 	class Celestial_Lunar_Phase_Widget {
 		const OPTION_KEY       = 'lpsw_settings';
-		const TRANSIENT_PREFIX = 'lpsw_v230_';
-		const VERSION          = '2.3.0';
+		const TRANSIENT_PREFIX = 'lpsw_v231_';
+		const VERSION          = '2.3.1';
 
 		public function __construct() {
 			add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
@@ -192,7 +194,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				return;
 			}
 			$settings = $this->get_settings();
-			if ( ! empty( $settings['latitude'] ) && ! empty( $settings['longitude'] ) && ! empty( $settings['timezone'] ) ) {
+			if ( '' !== (string) $settings['latitude'] && '' !== (string) $settings['longitude'] && ! empty( $settings['timezone'] ) ) {
 				return;
 			}
 			$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
@@ -466,9 +468,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				}
 				$tzobj  = new DateTimeZone( $tz );
 				$start  = new DateTimeImmutable( $date . ' 00:00:00', $tzobj );
-				// Use the requested local calendar date for rise/set events, and local noon for phase/illumination.
-				// This prevents late-day UTC offsets from shifting phase calculations into the next date.
-				$phase_time = new DateTimeImmutable( $date . ' 12:00:00', $tzobj );
+				$phase_time = $this->phase_reference_time( $date, $tzobj );
 				$events = $this->calculate_moonrise_moonset( $start, $lat, $lon );
 				$sun    = $this->calculate_sunrise_sunset( $start, $lat, $lon, $tz );
 				$phase  = $this->calculate_phase( $phase_time );
@@ -483,7 +483,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 				echo '<tr><th scope="row">Dusk</th><td>' . esc_html( $this->format_output_time( $sun['sunset'] ?? '', $settings['time_format'] ?? '12' ) ) . '</td></tr>';
 				echo '</tbody></table>';
 			} catch ( Throwable $e ) {
-				error_log( 'Celestial Lunar Phase Widget diagnostics error: ' . $e->getMessage() );
+
 				echo '<div class="notice notice-error inline"><p><strong>' . esc_html__( 'Local calculation diagnostic error:', 'celestial-lunar-phase' ) . '</strong> ' . esc_html( $e->getMessage() ) . '</p></div>';
 			}
 		}
@@ -607,7 +607,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 		private function handle_render_exception( Throwable $e, $context ) {
 			$message = 'Celestial Lunar Phase Widget ' . $context . ' error: ' . $e->getMessage();
-			error_log( $message );
+
 			if ( current_user_can( 'manage_options' ) ) {
 				return $this->render_notice( __( 'Celestial Lunar Phase Widget local calculation error: ', 'celestial-lunar-phase' ) . $e->getMessage() );
 			}
@@ -625,7 +625,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			// Otherwise sites left on UTC can show tomorrow's lunar events during the
 			// evening in America/Chicago and other western timezones.
 			$tz = $this->normalize_timezone( $settings['timezone'] ?? '' );
-			if ( ! empty( $settings['latitude'] ) && ! empty( $settings['longitude'] ) ) {
+			if ( '' !== (string) $settings['latitude'] && '' !== (string) $settings['longitude'] ) {
 				$tz = $this->maybe_infer_timezone_from_coordinates( $tz, (float) $settings['latitude'], (float) $settings['longitude'] );
 			}
 
@@ -655,7 +655,9 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 				$tz = $this->normalize_timezone( $settings['timezone'] ?? '' );
 				$tz = $this->maybe_infer_timezone_from_coordinates( $tz, $lat, $lon );
-				$key = self::TRANSIENT_PREFIX . 'local_' . md5( $date . '|' . round( $lat, 4 ) . '|' . round( $lon, 4 ) . '|' . $tz );
+				$tzobj = new DateTimeZone( $tz );
+				$phase_time = $this->phase_reference_time( $date, $tzobj );
+				$key = self::TRANSIENT_PREFIX . 'local_' . md5( $date . '|' . round( $lat, 4 ) . '|' . round( $lon, 4 ) . '|' . $tz . '|' . $phase_time->getTimestamp() . '|' . $location_label );
 				$cached = get_transient( $key );
 				if ( false !== $cached ) {
 					return $cached;
@@ -663,9 +665,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 				$tzobj  = new DateTimeZone( $tz );
 				$start  = new DateTimeImmutable( $date . ' 00:00:00', $tzobj );
-				// Use the requested local calendar date for rise/set events, and local noon for phase/illumination.
-				// This prevents late-day UTC offsets from shifting phase calculations into the next date.
-				$phase_time = new DateTimeImmutable( $date . ' 12:00:00', $tzobj );
+				// Reference instant captured before cache lookup.
 				$events = $this->calculate_moonrise_moonset( $start, $lat, $lon );
 				$sun    = $this->calculate_sunrise_sunset( $start, $lat, $lon, $tz );
 				$phase  = $this->calculate_phase( $phase_time );
@@ -678,12 +678,16 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 					'sunrise'        => $sun['sunrise'],
 					'sunset'         => $sun['sunset'],
 					'location_label' => $location_label,
-					'credit'         => sprintf( __( 'Calculated locally by Celestial Web Development for %1$s. Times use %2$s. Dawn/Dusk are astronomical twilight. Results may vary from other services due to calculation and horizon assumptions.', 'celestial-lunar-phase' ), esc_html( $date ), esc_html( $tz ) ),
+						'calculated_at' => $phase_time->format( DATE_ATOM ),
+						'calculation_model' => Celestial_Lunar_Local_Ephemeris::MODEL,
+					// translators: 1: observing date, 2: timezone, 3: phase calculation date and time.
+						'credit'         => sprintf( __( 'Calculated locally by Celestial Web Development for %1$s. Times use %2$s. Phase and illumination as of %3$s. Dawn/Dusk are astronomical twilight. Results are approximate and use a standard horizon.', 'celestial-lunar-phase' ), esc_html( $date ), esc_html( $tz ), esc_html( $phase_time->format( 'Y-m-d H:i T' ) ) ),
 				);
-				set_transient( $key, $data, 12 * HOUR_IN_SECONDS );
+				$expires = $date === ( new DateTimeImmutable( 'now', $tzobj ) )->format( 'Y-m-d' ) ? min( 15 * MINUTE_IN_SECONDS, max( 1, $start->modify( '+1 day' )->getTimestamp() - time() ) ) : 12 * HOUR_IN_SECONDS;
+					set_transient( $key, $data, $expires );
 				return $data;
 			} catch ( Throwable $e ) {
-				error_log( 'Celestial Lunar Phase Widget local data error: ' . $e->getMessage() );
+
 				if ( current_user_can( 'manage_options' ) ) {
 					return new WP_Error( 'lpsw_local_calculation_error', __( 'Local calculation error: ', 'celestial-lunar-phase' ) . $e->getMessage() );
 				}
@@ -784,116 +788,93 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 			return $out;
 		}
 
-		private function calculate_moonrise_moonset( DateTimeImmutable $start, $lat, $lon ) {
-			/*
-			 * v2.0.8: Replaced the earlier experimental Meeus/Schlyter hybrid
-			 * with the proven SunCalc-style moonTimes algorithm. This samples the
-			 * apparent lunar altitude through the local calendar day and solves
-			 * horizon crossings using quadratic interpolation. This matches common
-			 * public almanac values much more closely for normal latitudes.
-			 */
-			$hc   = deg2rad( 0.133 ); // Standard Moon rise/set altitude, including apparent radius/refraction.
-			$h0   = $this->suncalc_moon_altitude_rad( $start, $lat, $lon ) - $hc;
-			$rise = null;
-			$set  = null;
-
-			for ( $i = 1; $i <= 24; $i += 2 ) {
-				$h1 = $this->suncalc_moon_altitude_rad( $start->modify( '+' . $i . ' hours' ), $lat, $lon ) - $hc;
-				$h2 = $this->suncalc_moon_altitude_rad( $start->modify( '+' . ( $i + 1 ) . ' hours' ), $lat, $lon ) - $hc;
-
-				$a  = ( $h0 + $h2 ) / 2 - $h1;
-				$b  = ( $h2 - $h0 ) / 2;
-				$xe = ( 0.0 !== $a ) ? -$b / ( 2 * $a ) : 0;
-				$ye = ( $a * $xe + $b ) * $xe + $h1;
-				$d  = $b * $b - 4 * $a * $h1;
-				$roots = 0;
-				$x1 = 0;
-				$x2 = 0;
-
-				if ( $d >= 0 && 0.0 !== $a ) {
-					$dx = sqrt( $d ) / ( abs( $a ) * 2 );
-					$x1 = $xe - $dx;
-					$x2 = $xe + $dx;
-					if ( abs( $x1 ) <= 1 ) {
-						$roots++;
+			private function calculate_moonrise_moonset( DateTimeImmutable $start, $lat, $lon ) {
+				// Traverse elapsed UTC seconds across the actual local day: 23/24/25 hours.
+				$begin = $start->getTimestamp();
+				$end = $start->modify( '+1 day' )->getTimestamp();
+				$horizon = 0; // The ephemeris includes topocentric parallax, lunar radius and standard refraction.
+				$altitude = function ( $timestamp ) use ( $lat, $lon, $horizon ) {
+					return $this->suncalc_moon_altitude_rad( new DateTimeImmutable( '@' . (int) $timestamp ), $lat, $lon ) - $horizon;
+				};
+				$rise = null;
+				$set = null;
+				$a = $begin;
+				$ha = $altitude( $a );
+				while ( $a < $end ) {
+					$b = min( $a + 300, $end );
+					$hb = $altitude( $b );
+					$rising = $ha <= 0 && $hb > 0;
+					$setting = $ha >= 0 && $hb < 0;
+					if ( $rising || $setting ) {
+						$left = $a;
+						$right = $b;
+						while ( $right - $left > 1 ) {
+							$middle = (int) floor( ( $left + $right ) / 2 );
+							$hm = $altitude( $middle );
+							if ( ( $rising && $hm > 0 ) || ( $setting && $hm < 0 ) ) { $right = $middle; } else { $left = $middle; }
+						}
+						if ( $right < $end ) {
+							$event = ( new DateTimeImmutable( '@' . $right ) )->setTimezone( $start->getTimezone() );
+							if ( $rising && null === $rise ) { $rise = $event; }
+							if ( $setting && null === $set ) { $set = $event; }
+						}
 					}
-					if ( abs( $x2 ) <= 1 ) {
-						$roots++;
-					}
-					if ( $x1 < -1 ) {
-						$x1 = $x2;
-					}
+					$a = $b;
+					$ha = $hb;
 				}
-
-				if ( 1 === $roots ) {
-					if ( $h0 < 0 ) {
-						$rise = $i + $x1;
-					} else {
-						$set = $i + $x1;
-					}
-				} elseif ( 2 === $roots ) {
-					$rise = $i + ( $ye < 0 ? $x2 : $x1 );
-					$set  = $i + ( $ye < 0 ? $x1 : $x2 );
-				}
-
-				if ( null !== $rise && null !== $set ) {
-					break;
-				}
-
-				$h0 = $h2;
+				return array(
+					'rise' => null !== $rise ? $rise : __( 'No moonrise', 'celestial-lunar-phase' ),
+					'set' => null !== $set ? $set : __( 'No moonset', 'celestial-lunar-phase' ),
+				);
 			}
 
-			return array(
-				'rise' => null !== $rise ? $start->modify( '+' . (int) round( $rise * 3600 ) . ' seconds' ) : __( 'No moonrise', 'celestial-lunar-phase' ),
-				'set'  => null !== $set ? $start->modify( '+' . (int) round( $set * 3600 ) . ' seconds' ) : __( 'No moonset', 'celestial-lunar-phase' ),
-			);
-		}
-
 		private function suncalc_moon_altitude_rad( DateTimeInterface $dt, $lat, $lon ) {
-			$lw  = deg2rad( -$lon );
-			$phi = deg2rad( $lat );
-			$d   = $this->suncalc_to_days( $dt );
-			$c   = $this->suncalc_moon_coords( $d );
-			$H   = $this->suncalc_sidereal_time( $d, $lw ) - $c['ra'];
-			$h   = $this->suncalc_altitude( $H, $phi, $c['dec'] );
-			return $h + $this->suncalc_astro_refraction( $h );
+			return Celestial_Lunar_Local_Ephemeris::horizon_altitude( $this->suncalc_to_days( $dt ), $lat, $lon );
 		}
 
 		private function suncalc_moon_coords( $d ) {
-			$L = deg2rad( 218.316 + 13.176396 * $d );
-			$M = deg2rad( 134.963 + 13.064993 * $d );
-			$F = deg2rad( 93.272 + 13.229350 * $d );
-			$l = $L + deg2rad( 6.289 ) * sin( $M );
-			$b = deg2rad( 5.128 ) * sin( $F );
-			$dt = 385001 - 20905 * cos( $M );
-			return array(
-				'ra'   => $this->suncalc_right_ascension( $l, $b ),
-				'dec'  => $this->suncalc_declination( $l, $b ),
-				'dist' => $dt,
-			);
+			return Celestial_Lunar_Local_Ephemeris::moon( $d );
 		}
 
 		private function suncalc_sun_coords( $d ) {
-			$M = deg2rad( 357.5291 + 0.98560028 * $d );
-			$C = deg2rad( 1.9148 * sin( $M ) + 0.0200 * sin( 2 * $M ) + 0.0003 * sin( 3 * $M ) );
-			$P = deg2rad( 102.9372 );
-			$L = $M + $C + $P + pi();
-			return array(
-				'dec' => $this->suncalc_declination( $L, 0 ),
-				'ra'  => $this->suncalc_right_ascension( $L, 0 ),
-			);
+			return Celestial_Lunar_Local_Ephemeris::sun( $d );
 		}
+
+			/** Today's phase uses a shared UTC 15-minute bucket; other dates use local noon. */
+			private function phase_reference_time( $date, DateTimeZone $tz, $timestamp = null ) {
+				$timestamp = null === $timestamp ? time() : (int) $timestamp;
+				$now = ( new DateTimeImmutable( '@' . $timestamp ) )->setTimezone( $tz );
+				if ( $date !== $now->format( 'Y-m-d' ) ) {
+					return new DateTimeImmutable( $date . ' 12:00:00', $tz );
+				}
+				// Clamp the UTC bucket to this local day (including half-hour/quarter-hour zones).
+				$midnight = ( new DateTimeImmutable( $date . ' 00:00:00', $tz ) )->getTimestamp();
+				$bucket = max( $midnight, (int) floor( $timestamp / 900 ) * 900 );
+				return ( new DateTimeImmutable( '@' . $bucket ) )->setTimezone( $tz );
+			}
+
+			/** Eight named phases; major phases occupy a symmetric interval of +/-0.03. */
+			private function phase_name( $phase ) {
+				if ( $phase < 0.03 || $phase >= 0.97 ) { return 'New Moon'; }
+				if ( $phase < 0.22 ) { return 'Waxing Crescent'; }
+				if ( $phase < 0.28 ) { return 'First Quarter'; }
+				if ( $phase < 0.47 ) { return 'Waxing Gibbous'; }
+				if ( $phase < 0.53 ) { return 'Full Moon'; }
+				if ( $phase < 0.72 ) { return 'Waning Gibbous'; }
+				if ( $phase < 0.78 ) { return 'Last Quarter'; }
+				return 'Waning Crescent';
+			}
 
 		private function calculate_phase( DateTimeImmutable $start ) {
 			/*
-			 * v2.0.8: Use SunCalc's Moon illumination method. The returned phase
+			 * Angular Sun/Moon geometry using the local Meeus ephemeris. The returned phase
 			 * value is 0=new, 0.25=first quarter, 0.5=full, 0.75=last quarter.
 			 */
-			$d = $this->suncalc_to_days( $start->setTime( 12, 0, 0 ) );
+			$d = $this->suncalc_to_days( $start );
 			$s = $this->suncalc_sun_coords( $d );
 			$m = $this->suncalc_moon_coords( $d );
-			$sdist = 149598000;
-			$phi = acos( sin( $s['dec'] ) * sin( $m['dec'] ) + cos( $s['dec'] ) * cos( $m['dec'] ) * cos( $s['ra'] - $m['ra'] ) );
+			$sdist = $s['dist'];
+			$phi = acos( max( -1, min( 1, sin( $s['dec'] ) * sin( $m['dec'] ) + cos( $s['dec'] ) * cos( $m['dec'] ) * cos( $s['ra'] - $m['ra'] ) ) ) );
 			$inc = atan2( $sdist * sin( $phi ), $m['dist'] - $sdist * cos( $phi ) );
 			$angle = atan2(
 				cos( $s['dec'] ) * sin( $s['ra'] - $m['ra'] ),
@@ -909,23 +890,7 @@ if ( ! class_exists( 'Celestial_Lunar_Phase_Widget' ) ) {
 
 			$illum = (int) round( $fraction * 100 );
 
-			if ( $illum <= 2 ) {
-				$name = 'New Moon';
-			} elseif ( $illum >= 98 ) {
-				$name = 'Full Moon';
-			} elseif ( $phase < 0.25 ) {
-				$name = 'Waxing Crescent';
-			} elseif ( abs( $phase - 0.25 ) <= 0.03 ) {
-				$name = 'First Quarter';
-			} elseif ( $phase < 0.5 ) {
-				$name = 'Waxing Gibbous';
-			} elseif ( $phase < 0.75 ) {
-				$name = 'Waning Gibbous';
-			} elseif ( abs( $phase - 0.75 ) <= 0.03 ) {
-				$name = 'Last Quarter';
-			} else {
-				$name = 'Waning Crescent';
-			}
+			$name = $this->phase_name( $phase );
 
 			return array( 'name' => $name, 'illumination' => $illum, 'phase' => round( $phase, 4 ) );
 		}
