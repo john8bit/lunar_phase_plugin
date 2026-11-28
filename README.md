@@ -39,7 +39,7 @@ lunar_phase_plugin/
 ## Requirements
 
 - WordPress 6.0+
-- Tested up to WordPress 7.0
+- Tested up to WordPress 7.1 (plugin readme metadata)
 - PHP 7.4+
 - Configured latitude, longitude, and timezone
 
@@ -49,6 +49,17 @@ lunar_phase_plugin/
 2. Activate **Celestial Lunar Phase Widget** in the WordPress admin.
 3. Go to **Settings > Celestial Lunar Phase**.
 4. Set your observing location and timezone, then choose automatic or manual Moon image orientation.
+
+## Lunar regression tests
+
+With PHP CLI and Python 3.9+ available, run:
+
+```sh
+python -m unittest discover -s docs/lunar-regression -p test_lunar.py -v
+```
+
+Set `PHP_BIN` if PHP CLI is outside your PATH. The included fixtures use the
+JPL DE421 ephemeris as an independent reference for illumination and rise/set.
 
 ## GitHub Workflow
 

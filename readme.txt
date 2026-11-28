@@ -2,9 +2,9 @@
 Contributors: johnfoo
 Tags: moon, lunar phase, astronomy, moonrise, widget
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.3.0
+Stable tag: 2.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -103,12 +103,23 @@ Version 2.3 can orient the bundled Moon image for the observer's hemisphere. Aut
 
 Yes. The plugin includes a dynamic Gutenberg block with editor controls for location label, date, title, and display options.
 
+== Calculation details ==
+
+Version 2.3.1 calculates lunar position using a bundled Meeus periodic series. Today's phase and illumination are evaluated at the current UTC 15-minute reference bucket and displayed for the configured observing timezone. For explicitly requested past or future dates, phase and illumination refer to local noon. The optional calculation note identifies the reference time. Normal WordPress page caches may retain older rendered output until their expiry.
+
+Moonrise and moonset refer to the stated local calendar day; a morning moonset may precede the afternoon moonrise on that same date. Calculations use a standard level horizon, lunar radius, parallax and a standard refraction allowance. Saved elevation is not currently applied. Local terrain and actual atmospheric conditions are not modeled.
+
+Lunar periodic-series implementation adapted from Sonia Keys' MIT-licensed Meeus library. Legacy SunCalc-derived helpers retain the BSD-2-Clause notice. Full notices and source references are included in CREDITS.txt and includes/. No external astronomy request, API key or paid account is required.
+
 == Screenshots ==
 
 1. Frontend lunar phase widget display.
 2. Plugin settings screen.
 
 == Upgrade Notice ==
+
+= 2.3.1 =
+Improves offline lunar accuracy, fixes quarter-phase labels and daylight-saving event calculations, and refreshes today's illumination every 15 minutes. Existing settings, appearance and API-free operation remain.
 
 = 2.3.0 =
 Adds automatic Moon image orientation by hemisphere plus manual orientation overrides. Existing location settings continue to work.
@@ -120,6 +131,16 @@ WeatherAPI has been removed. After updating, visit Settings > Celestial Lunar Ph
 WeatherAPI has been removed. After updating, visit Settings > Celestial Lunar Phase Widget and save latitude, longitude, and timezone for your observing location.
 
 == Changelog ==
+
+= 2.3.1 =
+* Replaced the simplified lunar orbit with a full local Meeus periodic-series calculation.
+* Added topocentric parallax, varying lunar radius and a standard horizon/refraction model for rise/set.
+* Fixed First Quarter and Last Quarter labeling on both sides of each quarter phase.
+* Today's phase/illumination uses a 15-minute reference bucket; other requested dates use local noon. The optional calculation note identifies the reference time.
+* Fixed event searches across 23-hour and 25-hour daylight-saving days.
+* Updated cache keys/expiry so old snapshots do not mask the corrected calculation.
+* Preserved valid zero coordinates, existing settings, block, shortcodes and styles.
+* Included third-party calculation notices and removed production debug logging.
 
 = 2.3.0 =
 * Added automatic moon image orientation based on hemisphere.
